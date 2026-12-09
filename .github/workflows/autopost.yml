@@ -1,0 +1,46 @@
+name: YouTube autopost
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # ogni 15 minuti
+  workflow_dispatch:          # avvio manuale dal tab Actions
+    inputs:
+      prova:
+        description: "Solo prova: mostra cosa pubblicherebbe, senza pubblicare"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write             # serve per salvare state.json
+
+concurrency:
+  group: autopost
+  cancel-in-progress: false
+
+jobs:
+  autopost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Condividi i nuovi video
+        env:
+          YT_CHANNEL_ID: ${{ vars.YT_CHANNEL_ID }}
+          TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          FB_PAGE_ID: ${{ vars.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          DRY_RUN: ${{ inputs.prova && '1' || '0' }}
+        run: python3 autopost.py
+
+      - name: Salva lo stato
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state.json
+            git commit -m "Aggiorna state.json"
+            git push
+          fi
