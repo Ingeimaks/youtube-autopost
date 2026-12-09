@@ -12,6 +12,7 @@ Variabili d'ambiente:
   DRY_RUN=1            mostra cosa pubblicherebbe, senza pubblicare
 """
 
+import html
 import json
 import os
 import sys
@@ -33,8 +34,23 @@ MAX_REMEMBERED = 100
 
 
 def message_for(video):
-    """Testo del post. Modifica qui se vuoi un formato diverso."""
-    return f"{video['title']}\n{video['url']}"
+    """Testo del post Telegram (HTML). Modifica qui se vuoi un formato diverso."""
+    title = html.escape(video["title"], quote=False)
+    # Il link "watch" mostra sempre l'anteprima grande di YouTube su Telegram.
+    url = f"https://www.youtube.com/watch?v={video['id']}"
+    if video["is_short"]:
+        return (
+            "⚡ <b>NUOVO SHORT SUL CANALE</b> ⚡\n\n"
+            f"🎬 <b>{title}</b>\n\n"
+            f"▶️ Guardalo ora!\n{url}\n\n"
+            "👍 Lascia un like e scrivimi cosa ne pensi nei commenti"
+        )
+    return (
+        "📌 <b>È USCITO UN NUOVO VIDEO</b> 📌\n\n"
+        f"🎬 <b>{title}</b>\n\n"
+        f"▶️ Guardalo ora!\n{url}\n\n"
+        "👍 Lascia un like e 🔔 attiva la campanella per non perdere i prossimi"
+    )
 
 
 def http_post(url, fields):
@@ -70,12 +86,16 @@ def fetch_videos(channel_id):
     for entry in root.findall("atom:entry", NS):
         video_id = entry.findtext("yt:videoId", namespaces=NS)
         link = entry.find("atom:link[@rel='alternate']", NS)
+        url = (
+            link.get("href") if link is not None
+            else f"https://www.youtube.com/watch?v={video_id}"
+        )
         videos.append(
             {
                 "id": video_id,
                 "title": entry.findtext("atom:title", default="", namespaces=NS),
-                "url": link.get("href") if link is not None
-                else f"https://www.youtube.com/watch?v={video_id}",
+                "url": url,
+                "is_short": "/shorts/" in url,
                 "published": entry.findtext("atom:published", default="", namespaces=NS),
             }
         )
@@ -87,7 +107,11 @@ def post_telegram(video):
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     return http_post(
         f"https://api.telegram.org/bot{token}/sendMessage",
-        {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": message_for(video)},
+        {
+            "chat_id": os.environ["TELEGRAM_CHAT_ID"],
+            "text": message_for(video),
+            "parse_mode": "HTML",
+        },
     )
 
 
@@ -178,6 +202,13 @@ def main():
             print(f"[{name}] pubblicato: {video['title']}")
             seen.append(video["id"])
         state[name] = seen[-MAX_REMEMBERED:]
+
+    if dry_run and videos:
+        # In prova mostra sempre come uscirebbe il post, senza inviarlo.
+        examples = {video["is_short"]: video for video in videos}
+        for video in examples.values():
+            print("\n--- ANTEPRIMA del post Telegram (non inviato) ---")
+            print(message_for(video))
 
     if not dry_run:
         STATE_FILE.write_text(json.dumps(state, indent=2) + "\n", "utf-8")
