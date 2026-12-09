@@ -2,7 +2,7 @@ name: YouTube autopost
 
 on:
   schedule:
-    - cron: "*/15 * * * *"   # ogni 15 minuti
+    - cron: "7,22,37,52 * * * *"   # ogni 15 minuti, fuori dai minuti di punta di GitHub
   workflow_dispatch:          # avvio manuale dal tab Actions
     inputs:
       prova:
