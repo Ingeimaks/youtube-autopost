@@ -103,15 +103,45 @@ def fetch_videos(channel_id):
     return videos
 
 
+def cover_for(video):
+    """URL della copertina del video: la più grande disponibile."""
+    for name in ("maxresdefault", "sddefault", "hqdefault"):
+        url = f"https://i.ytimg.com/vi/{video['id']}/{name}.jpg"
+        try:
+            request = urllib.request.Request(url, method="HEAD")
+            with urllib.request.urlopen(request, timeout=15) as response:
+                if response.status == 200:
+                    return url
+        except urllib.error.URLError:
+            continue
+    return None
+
+
 def post_telegram(video):
+    """Invia la copertina come immagine con il testo sotto.
+
+    L'anteprima automatica dei link YouTube su Telegram a volte non compare:
+    con l'immagine allegata la copertina si vede sempre. Se l'immagine non
+    si riesce a inviare, ripiega sul messaggio di solo testo.
+    """
     token = os.environ["TELEGRAM_BOT_TOKEN"]
+    api = f"https://api.telegram.org/bot{token}"
+    chat_id = os.environ["TELEGRAM_CHAT_ID"]
+    text = message_for(video)
+
+    cover = cover_for(video)
+    if cover:
+        ok, body = http_post(
+            f"{api}/sendPhoto",
+            {"chat_id": chat_id, "photo": cover, "caption": text, "parse_mode": "HTML"},
+        )
+        if ok:
+            return ok, body
+        print(f"[telegram] copertina non inviata ({body}), invio solo testo.")
+
     return http_post(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        {
-            "chat_id": os.environ["TELEGRAM_CHAT_ID"],
-            "text": message_for(video),
-            "parse_mode": "HTML",
-        },
+        f"{api}/sendMessage",
+        {"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
     )
 
 
@@ -208,6 +238,7 @@ def main():
         examples = {video["is_short"]: video for video in videos}
         for video in examples.values():
             print("\n--- ANTEPRIMA del post Telegram (non inviato) ---")
+            print(f"[immagine] {cover_for(video) or 'nessuna copertina, solo testo'}")
             print(message_for(video))
 
     if not dry_run:
